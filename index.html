@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Workforce Manager</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body class="bg-zinc-100 text-zinc-900 h-screen w-screen overflow-hidden font-sans">
+
+    <div id="app" v-cloak class="h-full w-full flex">
+
+        <!-- LOGIN SCREEN -->
+        <div v-if="!isLoggedIn" class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900">
+            <div class="bg-white p-8 rounded-md shadow-lg w-80 text-center border border-zinc-200">
+                <h1 class="text-xl font-bold text-zinc-900 tracking-tight mb-1">ShiftManager</h1>
+                <p class="text-xs text-zinc-400 mb-6">Sign in to access control panel.</p>
+                <div v-if="isLoading" class="text-xs font-medium text-amber-600 animate-pulse mb-4">Connecting...</div>
+                <form v-else @submit.prevent="handleLogin" class="space-y-3 text-left">
+                    <div>
+                        <label class="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Username</label>
+                        <input type="text" v-model="loginUsername" class="w-full px-3 py-2 bg-zinc-50 border border-zinc-200 rounded text-xs focus:bg-white focus:outline-none focus:border-zinc-800" placeholder="Username" required>
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1">Password</label>
+                        <input type="password" v-model="loginPassword" class="w-full px-3 py-2 bg-zinc-50 border border-zinc-200 rounded text-xs focus:bg-white focus:outline-none focus:border-zinc-800" placeholder="••••••••" required>
+                    </div>
+                    <div v-if="loginError" class="text-red-600 text-[11px] font-medium">{{ loginError }}</div>
+                    <button type="submit" class="w-full mt-2 bg-zinc-900 text-white py-2 rounded text-xs font-semibold hover:bg-zinc-800 transition-colors">Sign In</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- MAIN SIDEBAR -->
+        <aside class="w-56 bg-zinc-900 text-zinc-400 flex flex-col justify-between border-r border-zinc-800 shrink-0 z-20">
+            <div class="p-5 border-b border-zinc-800">
+                <h1 class="text-white font-bold text-sm tracking-tight">ShiftManager</h1>
+                <p class="text-[11px] text-zinc-500 mt-0.5 truncate">{{ currentUser?.name }} <span class="text-emerald-400 font-semibold uppercase">({{ currentUser?.role }})</span></p>
+            </div>
+
+            <nav class="flex-1 p-3 space-y-1">
+                <button v-if="!isAdmin" @click="currentView = 'operations'" :class="['w-full flex items-center px-3 py-2 text-xs font-medium rounded transition-colors', currentView === 'operations' ? 'bg-zinc-800 text-white font-semibold' : 'hover:bg-zinc-800/50 hover:text-white']">Operations Board</button>
+                
+                <button v-if="isPOC && !isAdmin" @click="currentView = 'schedule'" :class="['w-full flex items-center px-3 py-2 text-xs font-medium rounded transition-colors', currentView === 'schedule' ? 'bg-zinc-800 text-white font-semibold' : 'hover:bg-zinc-800/50 hover:text-white']">Shift Schedule</button>
+                
+                <button v-if="isPOC && !isAdmin" @click="currentView = 'breaks'" :class="['w-full flex items-center px-3 py-2 text-xs font-medium rounded transition-colors', currentView === 'breaks' ? 'bg-zinc-800 text-white font-semibold' : 'hover:bg-zinc-800/50 hover:text-white']">Break Manager</button>
+                
+                <div v-if="isPOC && !isAdmin" class="relative group cursor-pointer" @mouseenter="showPerfMenu = true" @mouseleave="showPerfMenu = false">
+                    <button class="w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded transition-colors group-hover:bg-zinc-800/50 group-hover:text-white" :class="{'bg-zinc-800 text-white font-semibold': currentView === 'performance'}">
+                        <span>Performance</span>
+                        <span class="text-[9px] transition-transform duration-200" :class="showPerfMenu ? 'rotate-180 text-white' : ''">▼</span>
+                    </button>
+                    
+                    <div v-show="showPerfMenu" class="pl-4 pr-2 py-1 space-y-0.5 border-l border-zinc-700 ml-3 my-1">
+                        <button v-for="cat in performanceCategories" :key="cat" @click="currentView = 'performance'; currentPerformanceCategory = cat" 
+                            :class="[currentPerformanceCategory === cat && currentView === 'performance' ? 'text-white font-bold bg-zinc-800' : 'text-zinc-500 hover:text-white hover:bg-zinc-800/50']" 
+                            class="w-full text-left px-3 py-1.5 text-[10px] uppercase tracking-wider rounded transition-colors">
+                            {{ cat }}
+                        </button>
+                    </div>
+                </div>
+
+                <!-- ADMIN ONLY: Manage Users -->
+                <button v-if="isAdmin" @click="currentView = 'manage_users'" :class="['w-full flex items-center px-3 py-2 text-xs font-medium rounded transition-colors', currentView === 'manage_users' ? 'bg-zinc-800 text-white font-semibold' : 'hover:bg-zinc-800/50 hover:text-white']">Manage Users</button>
+                
+                <button v-if="(currentUser?.role || '').toLowerCase() === 'operator'" @click="currentView = 'my_performance'" :class="['w-full flex items-center px-3 py-2 text-xs font-medium rounded transition-colors', currentView === 'my_performance' ? 'bg-zinc-800 text-white font-semibold' : 'hover:bg-zinc-800/50 hover:text-white']">My Performance</button>
+            </nav>
+
+            <div class="p-3 border-t border-zinc-800">
+                <button @click="handleLogout" class="w-full flex items-center px-3 py-2 text-xs font-medium rounded text-red-400 hover:bg-zinc-800/50 transition-colors">Sign Out</button>
+            </div>
+        </aside>
+
+        <!-- VIEW CONTAINER -->
+        <main class="flex-1 h-full overflow-y-auto p-6 bg-zinc-100 flex flex-col">
+
+            <!-- VIEW 1: OPERATIONS BOARD -->
+            <div v-show="currentView === 'operations'" class="h-full grid grid-cols-1 xl:grid-cols-12 gap-6 max-w-[1600px] mx-auto w-full">
+                <!-- Floor Setup (Left Side) -->
+                <div class="xl:col-span-5 grid grid-cols-2 gap-4 h-full min-h-0">
+                    <div class="bg-white rounded border border-zinc-200 p-4 flex flex-col h-full min-h-0 shadow-sm">
+                        <div class="flex items-center justify-between pb-3 border-b border-zinc-100 mb-3 shrink-0">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs font-bold uppercase tracking-wider text-zinc-700">Present</span>
+                                <span class="text-[11px] font-semibold bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full">{{ presentEmployees.length }}</span>
+                            </div>
+                            <div class="flex items-center gap-1">
+                                <button @click="presentSortBy = 'name'" :class="presentSortBy === 'name' ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'" class="text-[9px] font-bold uppercase px-2 py-0.5 rounded transition-colors">Name</button>
+                                <button @click="presentSortBy = 'group'" :class="presentSortBy === 'group' ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'" class="text-[9px] font-bold uppercase px-2 py-0.5 rounded transition-colors">Group</button>
+                            </div>
+                        </div>
+                        <div class="space-y-2 overflow-y-auto pr-1 flex-1">
+                            <div v-for="emp in sortedPresentEmployees" :key="emp.id" class="p-2.5 bg-zinc-50 border border-zinc-200/60 rounded text-xs space-y-1.5">
+                                <div class="flex justify-between items-center font-medium">
+                                    <span class="text-zinc-800">{{ emp.name }} <span class="text-zinc-400">({{ emp.group }})</span></span>
+                                    <select v-if="isPOC" v-model="emp.currentStatus" class="text-[10px] bg-white border border-zinc-200 rounded px-1 py-0.5 text-zinc-600 focus:outline-none">
+                                        <option value="Present">Present</option>
+                                        <option value="Rest Day">Rest</option>
+                                        <option value="Absent">Absent</option>
+                                        <option value="Leave">Leave</option>
+                                    </select>
+                                </div>
+                                <div class="flex justify-between items-center text-[10px] text-zinc-500">
+                                    <span class="bg-zinc-200/70 text-zinc-700 px-1.5 py-0.5 rounded font-mono">{{ getEmpPriorityLabel(emp) }}</span>
+                                    
+                                    <span v-if="emp.isOnBreak" class="text-blue-600 font-bold bg-blue-50 px-1.5 py-0.5 rounded text-[9px] border border-blue-200">
+                                        {{ emp.breakLabel }} ({{ emp.breakTimeLeft }})
+                                    </span>
+                                    <span v-else :class="emp.busy ? 'text-amber-600 font-semibold bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200' : 'text-emerald-600 font-semibold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200'">
+                                        {{ emp.busy ? 'Deployed' : 'Ready' }}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded border border-zinc-200 p-4 flex flex-col h-full min-h-0 shadow-sm">
+                        <div class="flex items-center justify-between pb-3 border-b border-zinc-100 mb-3 shrink-0">
+                            <span class="text-xs font-bold uppercase tracking-wider text-zinc-500">Away</span>
+                            <span class="text-[11px] font-semibold bg-zinc-100 text-zinc-600 px-2 py-0.5 rounded-full">{{ awayEmployees.length }}</span>
+                        </div>
+                        <div class="space-y-2 overflow-y-auto pr-1 flex-1">
+                            <div v-for="emp in awayEmployees" :key="emp.id" class="p-2.5 bg-zinc-50 border border-zinc-200/60 rounded text-xs space-y-1.5">
+                                <div class="flex justify-between items-center font-medium">
+                                    <span class="text-zinc-600">{{ emp.name }}</span>
+                                    <select v-if="isPOC" v-model="emp.currentStatus" class="text-[10px] bg-white border border-zinc-200 rounded px-1 py-0.5 text-zinc-600 focus:outline-none">
+                                        <option value="Present">Make Present</option>
+                                        <option value="Rest Day">Rest</option>
+                                        <option value="Absent">Absent</option>
+                                        <option value="Leave">Leave</option>
+                                    </select>
+                                </div>
+                                <span class="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-zinc-200 text-zinc-600 uppercase">{{ emp.currentStatus }}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Active Tasks (Right Side) -->
+                <div class="xl:col-span-7 flex flex-col gap-4 h-full min-h-0">
+                    <div class="bg-white rounded border border-zinc-200 p-4 shrink-0 shadow-sm flex justify-between items-center">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-zinc-800">Task Control Panel</h2>
+                        <div class="flex items-center gap-3">
+                            <div v-if="isPOC && Object.keys(tasks).length > 0" class="flex items-center gap-3 mr-2 border-r border-zinc-200 pr-3">
+                                <label class="flex items-center gap-1.5 cursor-pointer text-[10px] font-bold uppercase text-zinc-500 hover:text-zinc-800 transition-colors">
+                                    <input type="checkbox" :checked="isAllSelected" @change="toggleSelectAll" class="rounded border-zinc-300 w-3.5 h-3.5 cursor-pointer accent-zinc-900"> Select All Idle
+                                </label>
+                                <button v-if="selectedTaskKeys.length > 0" @click="deleteSelectedTasks" class="text-[10px] bg-red-50 text-red-600 border border-red-200 px-2 py-1 rounded font-bold hover:bg-red-100 transition-colors">Delete ({{ selectedTaskKeys.length }})</button>
+                            </div>
+                            <button v-if="isPOC" @click="addNewTask" class="bg-zinc-900 text-white px-3 py-1.5 rounded text-[10px] font-bold tracking-wider hover:bg-zinc-800 transition-colors">+ NEW TASK</button>
+                            <span class="text-[11px] text-zinc-400 font-mono">Shift Active</span>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 gap-2 overflow-y-auto pr-1 flex-1">
+                        <div v-for="(task, key) in tasks" :key="key" :class="{'border-zinc-800 shadow-md': selectedTaskKeys.includes(key)}" class="bg-white rounded border border-zinc-200 p-3 shadow-sm flex flex-col gap-2 transition-all hover:border-zinc-300">
+                            <div class="flex items-start justify-between">
+                                <div class="flex items-center gap-2 w-full mr-4">
+                                    <input v-if="task.status === 'idle' && isPOC" type="checkbox" :value="key" v-model="selectedTaskKeys" class="rounded border-zinc-300 w-3.5 h-3.5 cursor-pointer accent-zinc-900 shrink-0">
+                                    <div class="w-full flex gap-2 items-center">
+                                        <template v-if="task.status === 'idle' && isPOC">
+                                            <select v-model="task.name" @change="saveTasksState" class="text-[11px] font-bold uppercase tracking-wider text-zinc-900 bg-zinc-100 border border-zinc-300 rounded px-2 py-1 w-full max-w-[200px] focus:outline-none focus:bg-white focus:border-zinc-800 cursor-pointer">
+                                                <option value="" disabled>Select Task...</option>
+                                                <option v-for="cat in performanceCategories" :value="cat">{{ cat }}</option>
+                                            </select>
+                                            <input v-model="task.duration" @change="saveTasksState" class="block text-[10px] text-zinc-500 bg-zinc-100 border border-zinc-300 rounded px-2 py-1 w-24 focus:outline-none focus:bg-white focus:border-zinc-800" placeholder="Duration">
+                                        </template>
+                                        <template v-else>
+                                            <h3 class="text-[11px] font-bold uppercase tracking-wider text-zinc-900">{{ task.name }}</h3>
+                                            <span class="text-[10px] text-zinc-400 px-2 border-l border-zinc-200">{{ task.duration }}</span>
+                                        </template>
+                                    </div>
+                                </div>
+                                <div class="text-right shrink-0">
+                                    <span v-if="task.status === 'started'" class="text-[10px] font-mono font-semibold bg-zinc-900 text-white px-2 py-0.5 rounded">{{ task.startTime }}</span>
+                                    <span v-else class="text-[9px] font-semibold uppercase tracking-wider text-zinc-500 bg-zinc-100 border border-zinc-200 px-2 py-0.5 rounded">{{ task.status }}</span>
+                                </div>
+                            </div>
+
+                            <div class="bg-zinc-50 border border-zinc-200/60 rounded p-1.5 flex items-center justify-between text-xs min-h-[32px]">
+                                <div v-if="task.workers.length > 0" class="flex flex-wrap gap-1.5 w-full">
+                                    <div v-for="worker in task.workers" :key="worker.id" class="bg-white border border-zinc-200 px-1.5 py-0.5 rounded flex items-center gap-1.5 shadow-2xs">
+                                        <span class="text-[10px] font-medium text-zinc-800">{{ worker.name }}</span>
+                                        <span class="text-[8px] font-bold uppercase px-1 rounded bg-zinc-100 text-zinc-500">{{ worker.role }}</span>
+                                    </div>
+                                </div>
+                                <div v-else class="text-zinc-400 text-[10px] italic w-full text-center">Awaiting assignment...</div>
+                            </div>
+
+                            <div class="flex items-center justify-between pt-1">
+                                <div class="flex items-center gap-2 text-[11px] font-mono font-bold">
+                                    <span v-if="task.status === 'started'" class="text-zinc-800 bg-zinc-100 px-2 py-0.5 rounded border border-zinc-200">
+                                        ⏱ {{ formatStopwatch(task.elapsed) }}
+                                    </span>
+                                </div>
+                                <div class="flex items-center gap-1.5">
+                                    <template v-if="task.status === 'idle' && isPOC">
+                                        <button @click="removeTask(key)" class="text-zinc-500 border border-zinc-200 px-2.5 py-1 rounded text-[10px] font-bold uppercase hover:bg-zinc-100 hover:text-red-600 transition-colors">Delete</button>
+                                        <button @click="assignTask(key)" class="bg-zinc-900 text-white px-3 py-1 rounded text-[10px] font-bold uppercase tracking-wider hover:bg-zinc-800 transition-colors">Assign</button>
+                                    </template>
+                                    <template v-if="task.status === 'assigned'">
+                                        <button v-if="canOperateTask(task)" @click="startTask(key)" class="bg-emerald-600 text-white px-3 py-1 rounded text-[10px] font-bold uppercase tracking-wider hover:bg-emerald-700">Start</button>
+                                        <button v-if="canOperateTask(task) || isPOC" @click="cancelTask(key)" class="bg-white text-zinc-600 border border-zinc-200 px-2.5 py-1 rounded text-[10px] font-bold uppercase hover:bg-zinc-50">Cancel</button>
+                                    </template>
+                                    <template v-if="task.status === 'started'">
+                                        <button v-if="canOperateTask(task)" @click="completeTask(key)" class="bg-zinc-900 text-white px-3 py-1 rounded text-[10px] font-bold uppercase tracking-wider hover:bg-zinc-800">Mark Done</button>
+                                        <button v-if="canOperateTask(task) || isPOC" @click="cancelTask(key)" class="bg-white text-zinc-600 border border-zinc-200 px-2.5 py-1 rounded text-[10px] font-bold uppercase hover:bg-zinc-50">Cancel</button>
+                                    </template>
+                                </div>
+                            </div>
+
+                            <div v-if="task.status === 'started' && task.operatorLogs?.length > 0" class="mt-1 pt-2 border-t border-zinc-100 grid grid-cols-2 gap-2">
+                              <div v-for="(op, index) in task.operatorLogs" :key="op.id" class="bg-zinc-50 border border-zinc-200 p-1.5 rounded flex items-center justify-between min-w-0">
+                                  <div class="flex flex-col min-w-0">
+                                      <span class="font-bold text-[10px] text-zinc-700 truncate pr-1">{{ op.name }}</span>
+                                      <span class="text-[9px] text-zinc-400 font-mono">{{ op.plugs.length }} Total</span>
+                                  </div>
+                                  <div v-if="canOperateTask(task)" class="flex items-center bg-white border border-zinc-300 rounded shadow-2xs shrink-0">
+                                      <button @click="if(op.plugs.length > 0) { op.plugs.shift(); saveTasksState(); }" class="px-2.5 py-0.5 text-zinc-500 hover:text-red-600 hover:bg-red-50 rounded-l text-[11px] font-bold transition-colors">-</button>
+                                      <span class="text-[11px] font-mono font-bold text-zinc-900 w-6 text-center border-x border-zinc-200">{{ op.plugs.length }}</span>
+                                      <button @click="recordPlug(key, index)" class="px-2.5 py-0.5 text-zinc-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-r text-[11px] font-bold transition-colors">+</button>
+                                  </div>
+                              </div>
+                          </div>
+
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- VIEW 2: SCHEDULE -->
+            <div v-show="currentView === 'schedule'" class="h-full flex flex-col gap-4 max-w-[1400px] mx-auto w-full">
+                <div class="bg-white rounded border border-zinc-200 p-4 flex justify-between items-center shrink-0 shadow-sm">
+                  <div>
+                      <h2 class="text-xs font-bold uppercase tracking-wider text-zinc-900">Weekly Shift Schedule</h2>
+                      <p class="text-xs text-zinc-400 mt-0.5">Click cells to toggle work/rest statuses, or sort by columns.</p>
+                  </div>
+                  
+                  <div v-if="isPOC" class="flex items-center gap-3 bg-zinc-50 border border-zinc-200 p-1.5 rounded">
+                      <div class="flex items-center gap-2 px-2">
+                          <span class="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">12:00 AM:</span>
+                          <select v-model="breakSlot12" class="text-[10px] font-bold bg-white border border-zinc-300 rounded px-1.5 py-0.5 focus:outline-none focus:border-zinc-800 cursor-pointer">
+                              <option value="A1">Group A1</option>
+                              <option value="A2">Group A2</option>
+                          </select>
+                          <button @click="deployBreak('12:00 AM Break', breakSlot12)" class="bg-zinc-900 text-white px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider hover:bg-zinc-800 transition-colors">Deploy</button>
+                      </div>
+                      
+                      <div class="flex items-center gap-2 px-2 border-l border-zinc-200">
+                          <span class="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">1:00 AM:</span>
+                          <select v-model="breakSlot1" class="text-[10px] font-bold bg-white border border-zinc-300 rounded px-1.5 py-0.5 focus:outline-none focus:border-zinc-800 cursor-pointer">
+                              <option value="A1">Group A1</option>
+                              <option value="A2">Group A2</option>
+                          </select>
+                          <button @click="deployBreak('1:00 AM Break', breakSlot1)" class="bg-zinc-900 text-white px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider hover:bg-zinc-800 transition-colors">Deploy</button>
+                      </div>
+                      
+                      <div class="flex items-center gap-1 border-l border-zinc-200 pl-2">
+                          <button @click="clearAllBreaks()" class="bg-white text-zinc-600 border border-zinc-300 px-3 py-1 rounded text-[10px] font-bold uppercase tracking-wider hover:bg-zinc-100 transition-colors">Clear All</button>
+                      </div>
+                  </div>
+              </div>
+                <div class="bg-white rounded border border-zinc-200 overflow-hidden flex-1 flex flex-col min-h-0 shadow-sm">
+                    <div class="overflow-y-auto flex-1">
+                      <table class="w-full text-xs text-left">
+                        <thead class="bg-zinc-50 text-zinc-500 uppercase font-semibold border-b border-zinc-200 sticky top-0">
+                            <tr>
+                                <th @click="toggleScheduleSort('name')" class="px-4 py-3 cursor-pointer hover:bg-zinc-200 transition-colors select-none">
+                                    <div class="flex items-center gap-1 text-zinc-700">
+                                        Employee
+                                        <span v-if="scheduleSortBy === 'name'" class="text-[9px]">{{ scheduleSortDesc ? '▼' : '▲' }}</span>
+                                    </div>
+                                </th>
+                                <th @click="toggleScheduleSort('group')" class="px-3 py-3 border-l border-zinc-200 cursor-pointer hover:bg-zinc-200 transition-colors select-none">
+                                    <div class="flex items-center gap-1 text-zinc-700">
+                                        Group
+                                        <span v-if="scheduleSortBy === 'group'" class="text-[9px]">{{ scheduleSortDesc ? '▼' : '▲' }}</span>
+                                    </div>
+                                </th>
+                                <th class="px-3 py-3 border-l border-zinc-200 text-center">Role</th>
+                                <th v-for="day in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']" :key="day" class="px-3 py-3 border-l border-zinc-200 text-center" :class="{'bg-zinc-100 text-zinc-900 font-bold': day === currentDayName}">{{ day }}</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-zinc-200">
+                            <tr v-for="emp in sortedScheduleEmployees" :key="emp.id" class="hover:bg-zinc-50/50">
+                                <td class="px-4 py-2 font-medium text-zinc-900">{{ emp.name }}</td>
+                                <td class="px-3 py-2 border-l border-zinc-200 text-zinc-500">{{ emp.group }}</td>
+                                <td class="px-3 py-2 border-l border-zinc-200 text-center">
+                                    <!-- ADMIN ONLY: Edit Roles -->
+                                    <span class="uppercase font-bold text-[10px] text-zinc-600">{{ emp.role }}</span>
+                                </td>
+                                <td v-for="day in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']" :key="day" class="px-2 py-1.5 border-l border-zinc-200 text-center">
+                                    <button @click="isPOC ? toggleSchedule(emp, day) : null" :class="(emp.schedule && emp.schedule[day] === 'Work') ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-zinc-50 text-zinc-400 border-zinc-200'" class="w-full py-1 rounded text-[10px] font-bold uppercase border">{{ emp.schedule ? (emp.schedule[day] || 'Rest') : 'Rest' }}</button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- VIEW 3: PERFORMANCE METRICS -->
+            <div v-show="currentView === 'performance' || currentView === 'my_performance'" class="h-full flex flex-col gap-4 max-w-[1500px] mx-auto w-full">
+              <div class="bg-white rounded border border-zinc-200 p-4 shrink-0 shadow-sm flex justify-between items-center">
+                  <h2 class="text-xs font-bold uppercase tracking-wider text-zinc-900">
+                      {{ currentView === 'my_performance' ? 'My Performance (All Tasks)' : `${currentPerformanceCategory} Performance Log` }}
+                  </h2>
+                  <div class="flex items-center gap-2">
+                      <label class="text-[10px] font-bold uppercase text-zinc-500">Shift Date:</label>
+                      <input type="date" v-model="viewShiftDate" class="bg-zinc-100 border border-zinc-300 text-zinc-700 px-2 py-1 rounded text-xs font-mono focus:outline-none focus:border-zinc-800 cursor-pointer">
+                  </div>
+              </div>
+              <div class="bg-white rounded border border-zinc-200 overflow-hidden flex-1 flex flex-col min-h-0 shadow-sm">
+                    <div class="overflow-y-auto flex-1">
+                        <table class="w-full text-xs text-left whitespace-nowrap">
+                            <thead class="bg-zinc-50 text-zinc-600 uppercase font-bold text-[10px] border-b border-zinc-200 sticky top-0">
+                                <tr>
+                                    <th class="px-4 py-3 border-r border-zinc-200" rowspan="2">Operator</th>
+                                    <th v-if="currentView === 'my_performance'" class="px-4 py-3 border-r border-zinc-200" rowspan="2">Task Type</th>
+                                    
+                                    <th class="px-2 py-2 border-r border-zinc-200 text-center bg-blue-50/50" colspan="5">1st Trial</th>
+                                    <th class="px-2 py-2 border-r border-zinc-200 text-center bg-emerald-50/50" colspan="5">2nd Trial</th>
+                                    <th class="px-2 py-2 border-r border-zinc-200 text-center bg-amber-50/50" colspan="5">3rd Trial</th>
+                                    <th class="px-2 py-2 text-center bg-zinc-100" colspan="2">Totals</th>
+                                </tr>
+                                <tr class="text-[9px]">
+                                    <th class="px-2 py-1.5 border-r border-zinc-200 text-center">Start</th><th class="px-2 py-1.5 border-r border-zinc-200 text-center">End</th><th class="px-2 py-1.5 border-r border-zinc-200 text-center">Dur</th><th class="px-2 py-1.5 border-r border-zinc-200 text-center">Plugs</th><th class="px-2 py-1.5 border-r border-zinc-200 text-center">Arm</th>
+                                    <th class="px-2 py-1.5 border-r border-zinc-200 text-center">Start</th><th class="px-2 py-1.5 border-r border-zinc-200 text-center">End</th><th class="px-2 py-1.5 border-r border-zinc-200 text-center">Dur</th><th class="px-2 py-1.5 border-r border-zinc-200 text-center">Plugs</th><th class="px-2 py-1.5 border-r border-zinc-200 text-center">Arm</th>
+                                    <th class="px-2 py-1.5 border-r border-zinc-200 text-center">Start</th><th class="px-2 py-1.5 border-r border-zinc-200 text-center">End</th><th class="px-2 py-1.5 border-r border-zinc-200 text-center">Dur</th><th class="px-2 py-1.5 border-r border-zinc-200 text-center">Plugs</th><th class="px-2 py-1.5 border-r border-zinc-200 text-center">Arm</th>
+                                    <th class="px-3 py-1.5 border-r border-zinc-200 text-center">Plugs</th><th class="px-3 py-1.5 text-center">Dur</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-zinc-200 font-mono text-[11px]">
+                                <tr v-for="emp in filteredPerformance" :key="emp.name + emp.task_name" class="hover:bg-zinc-50">
+                                    <td class="px-4 py-2 font-sans font-medium text-zinc-900 border-r border-zinc-200 bg-white sticky left-0">{{ emp.name }}</td>
+                                    <td v-if="currentView === 'my_performance'" class="px-4 py-2 font-sans font-bold text-[10px] uppercase text-zinc-500 border-r border-zinc-200">{{ emp.task_name }}</td>
+                                    <td class="px-2 py-2 border-r border-zinc-200 text-center text-zinc-400">{{ emp.t1_start || '-' }}</td><td class="px-2 py-2 border-r border-zinc-200 text-center text-zinc-400">{{ emp.t1_end || '-' }}</td><td class="px-2 py-2 border-r border-zinc-200 text-center">{{ emp.t1_duration || '-' }}</td><td class="px-2 py-2 border-r border-zinc-200 text-center">{{ emp.t1_plugs || '-' }}</td><td class="px-2 py-2 border-r border-zinc-200 text-center font-sans font-semibold text-[10px] uppercase">{{ emp.t1_arm || '-' }}</td>
+                                    <td class="px-2 py-2 border-r border-zinc-200 text-center text-zinc-400">{{ emp.t2_start || '-' }}</td><td class="px-2 py-2 border-r border-zinc-200 text-center text-zinc-400">{{ emp.t2_end || '-' }}</td><td class="px-2 py-2 border-r border-zinc-200 text-center">{{ emp.t2_duration || '-' }}</td><td class="px-2 py-2 border-r border-zinc-200 text-center">{{ emp.t2_plugs || '-' }}</td><td class="px-2 py-2 border-r border-zinc-200 text-center font-sans font-semibold text-[10px] uppercase">{{ emp.t2_arm || '-' }}</td>
+                                    <td class="px-2 py-2 border-r border-zinc-200 text-center text-zinc-400">{{ emp.t3_start || '-' }}</td><td class="px-2 py-2 border-r border-zinc-200 text-center text-zinc-400">{{ emp.t3_end || '-' }}</td><td class="px-2 py-2 border-r border-zinc-200 text-center">{{ emp.t3_duration || '-' }}</td><td class="px-2 py-2 border-r border-zinc-200 text-center">{{ emp.t3_plugs || '-' }}</td><td class="px-2 py-2 border-r border-zinc-200 text-center font-sans font-semibold text-[10px] uppercase">{{ emp.t3_arm || '-' }}</td>
+                                    <td class="px-3 py-2 border-r border-zinc-200 text-center font-bold text-zinc-800">{{ emp.total_plugs || 0 }}</td><td class="px-3 py-2 text-center font-bold text-zinc-800">{{ emp.total_duration || '00:00' }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- VIEW 4: MANAGE USERS -->
+            <div v-show="currentView === 'manage_users'" class="h-full flex flex-col gap-4 max-w-[1400px] mx-auto w-full">
+              <div class="bg-white rounded border border-zinc-200 p-4 shrink-0 shadow-sm flex justify-between items-center">
+                  <div>
+                      <h2 class="text-xs font-bold uppercase tracking-wider text-zinc-900">Manage Employee Directory</h2>
+                      <p class="text-xs text-zinc-400 mt-0.5">Add, edit, or remove staff accounts and access.</p>
+                  </div>
+                  <button @click="showAddUserModal = !showAddUserModal" :class="showAddUserModal ? 'bg-zinc-100 text-zinc-600 border-zinc-300' : 'bg-zinc-900 text-white hover:bg-zinc-800'" class="px-3 py-1.5 rounded text-[10px] font-bold tracking-wider border transition-colors">
+                      {{ showAddUserModal ? 'CANCEL' : '+ ADD USER' }}
+                  </button>
+              </div>
+
+              <div v-if="showAddUserModal" class="bg-zinc-50 border border-zinc-200 rounded p-4 shadow-inner shrink-0">
+                  <h3 class="text-[11px] font-bold uppercase text-zinc-800 mb-3 border-b border-zinc-200 pb-2">Create New Account</h3>
+                  <div class="grid grid-cols-6 gap-3">
+                      <div class="col-span-2 lg:col-span-1"><label class="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Full Name</label><input v-model="newUser.name" class="w-full p-1.5 bg-white border border-zinc-300 rounded text-xs focus:outline-none focus:border-zinc-800" placeholder="e.g. John Doe"></div>
+                      <div class="col-span-1"><label class="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Group</label><select v-model="newUser.group" class="w-full p-1.5 bg-white border border-zinc-300 rounded text-xs focus:outline-none focus:border-zinc-800 cursor-pointer"><option>A1</option><option>A2</option></select></div>
+                      <div class="col-span-1"><label class="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Role</label><select v-model="newUser.role" class="w-full p-1.5 bg-white border border-zinc-300 rounded text-xs focus:outline-none focus:border-zinc-800 cursor-pointer"><option>Operator</option><option>POC</option><option>Admin</option></select></div>
+                      <div class="col-span-2 lg:col-span-1"><label class="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Username</label><input v-model="newUser.username" class="w-full p-1.5 bg-white border border-zinc-300 rounded text-xs focus:outline-none focus:border-zinc-800"></div>
+                      <div class="col-span-2 lg:col-span-1"><label class="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Password</label><input v-model="newUser.password" class="w-full p-1.5 bg-white border border-zinc-300 rounded text-xs focus:outline-none focus:border-zinc-800"></div>
+                      <div class="col-span-2 lg:col-span-1"><label class="block text-[10px] font-bold text-zinc-500 uppercase mb-1">Email (Opt)</label><input v-model="newUser.email" class="w-full p-1.5 bg-white border border-zinc-300 rounded text-xs focus:outline-none focus:border-zinc-800"></div>
+                  </div>
+                  <div class="flex justify-end mt-4">
+                      <button @click="submitNewUser" class="px-4 py-1.5 bg-emerald-600 text-white rounded text-[11px] font-bold uppercase tracking-wider hover:bg-emerald-700 transition-colors">Create Account</button>
+                  </div>
+              </div>
+
+              <div class="bg-white rounded border border-zinc-200 overflow-hidden flex-1 flex flex-col min-h-0 shadow-sm">
+                  <div class="overflow-y-auto flex-1">
+                    <table class="w-full text-xs text-left whitespace-nowrap">
+                      <thead class="bg-zinc-50 text-zinc-500 uppercase font-semibold border-b border-zinc-200 sticky top-0">
+                          <tr>
+                              <th @click="toggleManageSort('name')" class="px-3 py-3 cursor-pointer hover:bg-zinc-200 transition-colors select-none">
+                                  <div class="flex items-center gap-1 text-zinc-700">Full Name <span v-if="manageSortBy === 'name'" class="text-[9px]">{{ manageSortDesc ? '▼' : '▲' }}</span></div>
+                              </th>
+                              <th @click="toggleManageSort('group')" class="px-2 py-3 w-20 cursor-pointer hover:bg-zinc-200 transition-colors select-none">
+                                  <div class="flex items-center gap-1 text-zinc-700">Group <span v-if="manageSortBy === 'group'" class="text-[9px]">{{ manageSortDesc ? '▼' : '▲' }}</span></div>
+                              </th>
+                              <th @click="toggleManageSort('role')" class="px-2 py-3 w-24 cursor-pointer hover:bg-zinc-200 transition-colors select-none">
+                                  <div class="flex items-center gap-1 text-zinc-700">Role <span v-if="manageSortBy === 'role'" class="text-[9px]">{{ manageSortDesc ? '▼' : '▲' }}</span></div>
+                              </th>
+                              <th class="px-2 py-3">Email</th>
+                              <th class="px-2 py-3">Username</th>
+                              <th class="px-2 py-3">Password</th>
+                              <th class="px-3 py-3 text-right">Actions</th>
+                          </tr>
+                      </thead>
+                      <tbody class="divide-y divide-zinc-200">
+                          <tr v-for="emp in sortedManageEmployees" :key="emp.id" class="hover:bg-zinc-50/50">
+                              <td class="px-2 py-1.5"><input type="text" v-model="emp.name" class="w-full p-1 bg-zinc-50 border border-transparent hover:border-zinc-200 focus:border-zinc-400 rounded text-xs font-medium text-zinc-900 focus:bg-white focus:outline-none transition-colors"></td>
+                              <td class="px-2 py-1.5"><select v-model="emp.group" class="w-full p-1 bg-zinc-50 border border-transparent hover:border-zinc-200 focus:border-zinc-400 rounded text-xs font-medium text-zinc-600 focus:bg-white focus:outline-none cursor-pointer transition-colors"><option>A1</option><option>A2</option></select></td>
+                              <td class="px-2 py-1.5"><select v-model="emp.role" class="w-full p-1 bg-zinc-50 border border-transparent hover:border-zinc-200 focus:border-zinc-400 rounded text-[10px] font-bold uppercase text-zinc-600 focus:bg-white focus:outline-none cursor-pointer transition-colors"><option value="Operator">Operator</option><option value="POC">POC</option><option value="Admin">Admin</option></select></td>
+                              <td class="px-2 py-1.5"><input type="email" v-model="emp.email" class="w-full p-1 bg-zinc-50 border border-transparent hover:border-zinc-200 focus:border-zinc-400 rounded text-xs text-zinc-600 focus:bg-white focus:outline-none transition-colors"></td>
+                              <td class="px-2 py-1.5"><input type="text" v-model="emp.username" class="w-full p-1 bg-zinc-50 border border-transparent hover:border-zinc-200 focus:border-zinc-400 rounded text-xs text-zinc-600 focus:bg-white focus:outline-none transition-colors"></td>
+                              <td class="px-2 py-1.5"><input type="text" v-model="emp.password" class="w-full p-1 bg-zinc-50 border border-transparent hover:border-zinc-200 focus:border-zinc-400 rounded text-xs text-zinc-600 focus:bg-white focus:outline-none transition-colors"></td>
+                              <td class="px-3 py-1.5 text-right space-x-1.5">
+                                  <button @click="saveCredentials(emp)" class="bg-zinc-100 text-zinc-800 border border-zinc-200 px-2.5 py-1 rounded text-[10px] font-bold uppercase hover:bg-zinc-200 transition-colors">Save</button>
+                                  <button @click="deleteUser(emp.id, emp.name)" class="bg-red-50 text-red-600 border border-red-200 px-2.5 py-1 rounded text-[10px] font-bold uppercase hover:bg-red-100 transition-colors">Delete</button>
+                              </td>
+                          </tr>
+                      </tbody>
+                  </table>
+                  </div>
+              </div>
+          </div>
+
+          <!-- VIEW 5: BREAK MANAGER -->
+          <div v-show="currentView === 'breaks'" class="h-full flex flex-col gap-4 max-w-[1400px] mx-auto w-full">
+              <div class="bg-white rounded border border-zinc-200 p-4 shrink-0 shadow-sm flex justify-between items-center">
+                  <div>
+                      <h2 class="text-xs font-bold uppercase tracking-wider text-zinc-900">Live Break Manager</h2>
+                      <p class="text-xs text-zinc-400 mt-0.5">Manage 15m and 30m personal breaks. Scheduled group breaks (12am/1am) are deployed via the Schedule tab.</p>
+                  </div>
+              </div>
+
+              <div class="bg-white rounded border border-zinc-200 overflow-hidden flex-1 flex flex-col min-h-0 shadow-sm">
+                  <div class="overflow-y-auto flex-1">
+                      <table class="w-full text-xs text-left whitespace-nowrap">
+                          <thead class="bg-zinc-50 text-zinc-500 uppercase font-semibold border-b border-zinc-200 sticky top-0">
+                              <tr>
+                                  <th class="px-4 py-3">Employee</th>
+                                  <th class="px-3 py-3">Group</th>
+                                  <th class="px-3 py-3">Availability</th>
+                                  <th class="px-3 py-3 text-right">Actions</th>
+                              </tr>
+                          </thead>
+                          <tbody class="divide-y divide-zinc-200">
+                              <tr v-for="emp in sortedPresentEmployees" :key="emp.id" class="hover:bg-zinc-50/50">
+                                  <td class="px-4 py-3 font-medium text-zinc-900">{{ emp.name }}</td>
+                                  <td class="px-3 py-3 text-zinc-500 font-mono">{{ emp.group }}</td>
+                                  <td class="px-3 py-3">
+                                      <span v-if="emp.isOnBreak" class="text-blue-700 font-bold bg-blue-100 px-2 py-1 rounded text-[10px] border border-blue-300">
+                                          {{ emp.breakLabel }} ⏱ {{ emp.breakTimeLeft }}
+                                      </span>
+                                      <span v-else-if="emp.busy" class="text-amber-600 font-bold bg-amber-50 px-2 py-1 rounded text-[10px] border border-amber-200">Deployed</span>
+                                      <span v-else class="text-emerald-600 font-bold bg-emerald-50 px-2 py-1 rounded text-[10px] border border-emerald-200">Available</span>
+                                  </td>
+                                  <td class="px-3 py-2 text-right space-x-2">
+                                      <button v-if="!emp.isOnBreak" @click="startBreak(emp, 15, '15m Break')" class="bg-zinc-100 text-zinc-700 border border-zinc-300 px-3 py-1 rounded text-[10px] font-bold uppercase hover:bg-zinc-200 transition-colors">15 Min</button>
+                                      <button v-if="!emp.isOnBreak" @click="startBreak(emp, 30, '30m Break')" class="bg-zinc-100 text-zinc-700 border border-zinc-300 px-3 py-1 rounded text-[10px] font-bold uppercase hover:bg-zinc-200 transition-colors">30 Min</button>
+                                      <button v-if="emp.isOnBreak" @click="endBreak(emp)" class="bg-red-50 text-red-600 border border-red-200 px-3 py-1 rounded text-[10px] font-bold uppercase hover:bg-red-100 transition-colors">End Break</button>
+                                  </td>
+                              </tr>
+                          </tbody>
+                      </table>
+                  </div>
+              </div>
+          </div>
+
+        </main>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="index.js"></script> 
+</body>
+</html>
